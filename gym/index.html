@@ -385,8 +385,9 @@ import czgram from './czgram.js';
 import czvocab from './czvocab.js';
 import czread from './czread.js';
 import mindset from './mindset.js';
+import play from './play.js';
 
-const DBS = [velo, pulse, ace, czgram, czvocab, czread, mindset];
+const DBS = [velo, pulse, ace, play, czgram, czvocab, czread, mindset];
 const PLANNED = ['Batch 4', 'Batch 5'];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -529,6 +530,7 @@ function renderList() {
       <span class="tick">${solved.has(key(i)) ? '✓' : ''}</span>
     </button></li>`).join('') : '<li class="empty-list">No questions match these filters.</li>';
   const n = state.db.questions.length, done = state.db.questions.filter((_, i) => solved.has(key(i))).length;
+  document.querySelector('.meter').style.visibility = state.db.play ? 'hidden' : '';
   $('metertxt').textContent = `${done} / ${n} · ${Math.round(100 * done / n)}%`;
   $('meterbar').style.width = (100 * done / n) + '%';
   if (!$('stats').hidden) renderStats();
@@ -710,15 +712,16 @@ function openTheory(i, q, n, draft) {
 function openQuestion(i) {
   state.idx = i; store.set('last.' + state.db.id, i);
   const q = state.db.questions[i], n = state.db.questions.length;
-  const draft = store.get('draft.' + key(i), '');
+  const play = q.k === 'play';
+  const draft = store.get('draft.' + key(i), play ? q.s : '');
   if (q.k === 'theory') return openTheory(i, q, n, draft);
   if (q.k === 'lesson') return openLesson(i, q, n);
   if (q.k === 'cz') return openCz(i, q, n, draft);
   if (q.k === 'mc') return openMc(i, q, n);
   const czTip = q.cz ? `<span class="czt" tabindex="0" aria-label="Czech translation">CZ<span class="tip">${q.cz}</span></span>` : '';
   $('work').innerHTML = `
-    <p class="prompt"><b>${i + 1}.</b>${czTip} ${q.p}</p>
-    <div class="helpers">
+    <p class="prompt">${play ? '' : `<b>${i + 1}.</b>`}${czTip} ${q.p}</p>
+    ${play ? '' : `<div class="helpers">
       <details class="box"><summary>Hint</summary><div class="in"><div>${esc(q.h)}</div></div></details>
       <details class="box" id="solbox"><summary>Solution</summary><div class="in"><pre class="sol">${esc(q.s)}</pre>
         <div><button class="btn" type="button" id="useSol">Copy into editor</button></div></div></details>
@@ -727,13 +730,13 @@ function openQuestion(i) {
       <button class="btn" type="button" id="prevBtn" ${i === 0 ? 'disabled' : ''}>← Previous</button>
       ${rateHtml(i)}
       <button class="btn" type="button" id="nextBtn" ${i === n - 1 ? 'disabled' : ''}>Next →</button>
-    </div>
+    </div>`}
     <div class="editor">
       <div class="bar">
         <span class="lbl"></span>
         <button class="btn" type="button" id="clearBtn">Clear</button>
-        <button class="btn" type="button" id="runBtn">Run</button>
-        <button class="btn primary" type="button" id="checkBtn">Submit</button>
+        <button class="btn${play ? ' primary' : ''}" type="button" id="runBtn">Run</button>
+        ${play ? '' : '<button class="btn primary" type="button" id="checkBtn">Submit</button>'}
       </div>
       <textarea id="sql" spellcheck="false" aria-label="SQL editor" placeholder="SELECT ...">${esc(draft)}</textarea>
     </div>
@@ -750,12 +753,15 @@ function openQuestion(i) {
   cm.on('change', () => store.set('draft.' + key(i), cm.getValue()));
   cm.on('update', drawGuides);
   drawGuides(cm);
-  $('runBtn').onclick = run; $('checkBtn').onclick = check;
+  $('runBtn').onclick = run;
   $('clearBtn').onclick = () => { cm.setValue(''); cm.focus(); };
-  $('useSol').onclick = () => { cm.setValue(q.s); cm.focus(); };
-  wireRate(i);
-  $('prevBtn').onclick = () => openQuestion(i - 1);
-  $('nextBtn').onclick = () => openQuestion(i + 1);
+  if (!play) {
+    $('checkBtn').onclick = check;
+    $('useSol').onclick = () => { cm.setValue(q.s); cm.focus(); };
+    wireRate(i);
+    $('prevBtn').onclick = () => openQuestion(i - 1);
+    $('nextBtn').onclick = () => openQuestion(i + 1);
+  }
   renderList();
   const cur = document.querySelector('.qlist [aria-current="true"]');
   cur && cur.scrollIntoView({ block: 'nearest' });
@@ -797,7 +803,7 @@ function drawGuides(cm) {
 
 async function guard(fn) {
   if (state.busy || !state.pg) return;
-  state.busy = true; $('runBtn').disabled = $('checkBtn').disabled = true;
+  state.busy = true; $('runBtn').disabled = true; if ($('checkBtn')) $('checkBtn').disabled = true;
   try { await fn(); } finally { state.busy = false; const r = $('runBtn'), c = $('checkBtn'); r && (r.disabled = false); c && (c.disabled = false); }
 }
 
@@ -819,6 +825,7 @@ function run() {
 }
 
 function check() {
+  if (state.db.play) return run();
   return guard(async () => {
     const sql = state.cm.getValue().trim();
     if (!sql) return;
@@ -838,10 +845,17 @@ function check() {
 }
 
 // ---------- controls ----------
-$('db').innerHTML = DBS.map((d, i) => `<option value="${i}">${esc(d.name)} · ${d.questions.length} Qs</option>`).join('') +
+$('db').innerHTML = DBS.map((d, i) => `<option value="${i}">${esc(d.name)}${d.play ? '' : ` · ${d.questions.length} Qs`}</option>`).join('') +
   PLANNED.map((p) => `<option disabled>${esc(p)}</option>`).join('');
-$('db').onchange = async (e) => { state.db = DBS[+e.target.value]; await loadDb(state.db); };
-const topics = [...new Set(DBS.flatMap((d) => d.questions.map((q) => q.g)))];
+// Playground opens next to the Guide; leaving it brings back the panel that was open before.
+let modeBeforePlay = null;
+$('db').onchange = async (e) => {
+  state.db = DBS[+e.target.value];
+  if (state.db.play) { modeBeforePlay ??= store.get('listMode', 'questions'); setListMode('guide'); }
+  else if (modeBeforePlay) { setListMode(modeBeforePlay); modeBeforePlay = null; }
+  await loadDb(state.db);
+};
+const topics = [...new Set(DBS.filter((d) => !d.play).flatMap((d) => d.questions.map((q) => q.g)))];
 $('ftopic').innerHTML = '<option value="all">All topics</option>' + topics.map((t) => `<option>${esc(t)}</option>`).join('');
 $('ftopic').onchange = (e) => { state.topic = e.target.value; renderList(); };
 $('fstatus').onchange = (e) => { state.status = e.target.value; renderList(); };
@@ -905,7 +919,7 @@ function renderStats() {
       <table><thead>${head('Topic', true)}</thead><tbody>${topics.map((g) => line(g, sub.filter((x) => x.g === g), { g }, true)).join('')}${line('All', sub, {}, true)}</tbody></table>
       <h3>${title} · by difficulty</h3><table><thead>${head('Level', false)}</thead><tbody>${['Easy', 'Medium', 'Hard'].map((d) => line(d, sub.filter((x) => x.d === d), { d }, false)).join('')}</tbody></table>`;
   };
-  const ids = (kind) => DBS.map((_, i) => i).filter((i) => DBS[i].kind === kind);
+  const ids = (kind) => DBS.map((_, i) => i).filter((i) => DBS[i].kind === kind && !DBS[i].play);
   $('stats').innerHTML = `<p>Solved / total on this laptop. Click a cell to practise its unsolved questions. Rate = your average usefulness rating.</p>
     ${group('SQL', ids(undefined))}${group('Čeština', ids('cz'))}${group('Mindset', ids('mind'))}
     <p>Other laptop: import its code with the Progress button first to see everything here.</p>`;

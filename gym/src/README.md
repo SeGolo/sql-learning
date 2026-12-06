@@ -12,5 +12,6 @@ Build and verification scripts for the SQL Gym page (`../index.html`).
 - `mindset.py`: Mindset reading (sins and virtues, EN / UK / CZ) and the Czech reading card (Czech text, English in the right panel).
   `mindset_scenarios.py`: 50 real-life scenarios as a multiple-choice exam (English in Mindset, Czech in Čeština · čtení).
   `python build_cz.py` writes `../czgram.js`, `../czvocab.js`, `../czread.js`, `../mindset.js` and adds the Czech text to `../velo.js` (a full `build.py` run adds it too).
+- `build_play.py`: writes `../play.js`, the Playground (the field guide's sample tables, free SQL, no grading). Keep its tables equal to the guide's samples.
 
 Progress moves between laptops with the Progress button (export code, then import and merge).
