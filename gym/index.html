@@ -386,8 +386,9 @@ import czvocab from './czvocab.js';
 import czread from './czread.js';
 import mindset from './mindset.js';
 import play from './play.js';
+import dhlcase from './dhlcase.js';
 
-const DBS = [velo, pulse, ace, play, czgram, czvocab, czread, mindset];
+const DBS = [velo, pulse, ace, play, czgram, czvocab, czread, mindset, dhlcase];
 const PLANNED = ['Batch 4', 'Batch 5'];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
