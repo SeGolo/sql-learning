@@ -13,5 +13,7 @@ Build and verification scripts for the SQL Gym page (`../index.html`).
   `mindset_scenarios.py`: 50 real-life scenarios as a multiple-choice exam (English in Mindset, Czech in Čeština · čtení).
   `python build_cz.py` writes `../czgram.js`, `../czvocab.js`, `../czread.js`, `../mindset.js` and adds the Czech text to `../velo.js` (a full `build.py` run adds it too).
 - `build_play.py`: writes `../play.js`, the Playground (the field guide's sample tables, free SQL, no grading). Keep its tables equal to the guide's samples.
+- `build_migrace.py`: writes `../migrace.js`, Migration tests (Teradata to Databricks checks on two small table pairs, with traps and Czech hover text).
+  Verify: save `build_migrace.SQL` to a file, then `python verify.py <that file> build_migrace`.
 
 Progress moves between laptops with the Progress button (export code, then import and merge).

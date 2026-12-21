@@ -70,6 +70,12 @@ body:has(.shell.noside) .lead { width: auto; margin-right: 0; }
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.15);
   font: 400 15px/1.5 var(--f-body); color: var(--ink); white-space: normal; cursor: auto; }
 .czt:hover .tip, .czt:focus .tip { display: block; }
+/* Listen: reads the text aloud with the device's own voices; .on while speaking (a second click stops) */
+.say { display: inline-flex; align-items: center; gap: 3px; margin: 0 4px 0 2px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--panel); font: 600 11px/1.6 var(--f-mono); color: var(--muted); cursor: pointer; vertical-align: 2px; }
+.say svg { display: block; }
+.say:hover { border-color: var(--accent); color: var(--accent); }
+.say.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .gap { display: inline-block; min-width: 4.5em; border-bottom: 2px solid var(--muted); margin: 0 2px; }
 .czin { display: block; width: 100%; border: 0; padding: 12px 14px; background: var(--panel); font: 17px/1.4 var(--f-body); outline: none; }
 .lesson { max-width: 80ch; font-size: 15px; }
@@ -381,6 +387,7 @@ import { PGlite } from './pglite/index.js';
 import velo from './velo.js';
 import ace from './ace.js';
 import pulse from './pulse.js';
+import migrace from './migrace.js';
 import czgram from './czgram.js';
 import czvocab from './czvocab.js';
 import czread from './czread.js';
@@ -388,10 +395,56 @@ import mindset from './mindset.js';
 import play from './play.js';
 import dhlcase from './dhlcase.js';
 
-const DBS = [velo, pulse, ace, play, czgram, czvocab, czread, mindset, dhlcase];
+const DBS = [velo, pulse, ace, migrace, play, czgram, czvocab, czread, mindset, dhlcase];
 const PLANNED = ['Batch 4', 'Batch 5'];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- read aloud: Web Speech API with the device's own voices; a second click stops ----------
+const canSay = 'speechSynthesis' in window;
+const SPEAKER = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const sayBtn = (what, label = '') => canSay
+  ? `<button class="say" type="button" data-say="${what}" title="Listen" aria-label="Listen${label ? ' (' + label + ')' : ''}">${SPEAKER}${label ? ' ' + label : ''}</button>` : '';
+// Table cells and paragraphs get a full stop, so the voice pauses between them; ___ (a gap) is read as a pause.
+function sayText(html) {
+  const d = document.createElement('div'); d.innerHTML = html;
+  d.querySelectorAll('th, td, li, p, h3, h4, br').forEach((x) => x.append('. '));
+  return d.textContent.replace(/_{3,}/g, ' … ').replace(/\s+/g, ' ').replace(/(\.\s*){2,}/g, '. ').trim();
+}
+function sayLang(text) {
+  if (state.db.kind === 'cz') return 'cs-CZ';
+  if (/[Ѐ-ӿ]/.test(text)) return 'uk-UA';
+  return /[ěščřžůťďňĚŠČŘŽŮŤĎŇ]/.test(text) ? 'cs-CZ' : 'en-US';
+}
+function stopSay() {
+  if (canSay) speechSynthesis.cancel();
+  document.querySelectorAll('.say.on').forEach((b) => b.classList.remove('on'));
+}
+function say(html, lang, btn) {
+  const synth = window.speechSynthesis, text = sayText(html || '');
+  if (!text) return;
+  lang = lang || sayLang(text);
+  const voice = synth.getVoices().find((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang.slice(0, 2)));
+  // Short pieces: some voices stop after about 15 seconds of one long text.
+  const parts = [];
+  for (const s of text.split(/(?<=[.!?;:])\s+/)) {
+    if (parts.length && (parts[parts.length - 1] + ' ' + s).length < 220) parts[parts.length - 1] += ' ' + s; else parts.push(s);
+  }
+  parts.forEach((p, k) => {
+    const u = new SpeechSynthesisUtterance(p); u.lang = lang; if (voice) u.voice = voice; u.rate = 0.95;
+    if (k === parts.length - 1) u.onend = u.onerror = () => btn.classList.remove('on');
+    synth.speak(u);
+  });
+  btn.classList.add('on');
+}
+function sayFor(btn) {
+  const on = btn.classList.contains('on');
+  stopSay();
+  if (on) return;
+  const q = state.db.questions[state.idx], w = btn.dataset.say;
+  say(w === 'cz' ? q.cz : w === 'a' ? q.a : q.p, w === 'cz' ? 'cs-CZ' : '', btn);
+}
+if (canSay) speechSynthesis.getVoices();   // starts loading the voice list
 
 // ---------- per-viewer storage (best effort) ----------
 const store = {
@@ -617,9 +670,9 @@ function wireNav(i) {
 }
 // Lesson card: theory first; "Done" marks it read and moves on to the first drill.
 function openLesson(i, q, n) {
-  renderCzRule(q);
+  if (state.db.kind) renderCzRule(q);   // SQL databases keep the schema in the right panel
   $('work').innerHTML = `
-    <p class="prompt"><b>${i + 1}.</b> ${esc(q.t)}</p>
+    <p class="prompt"><b>${i + 1}.</b> ${sayBtn('p')} ${esc(q.t)}</p>
     ${navHtml(i, n)}
     <div class="lesson">${q.p}</div>
     <div><button class="btn primary" type="button" id="doneBtn">${q.b || 'Done — start the exercises'}</button></div>`;
@@ -632,7 +685,7 @@ const noDia = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 function openCz(i, q, n, draft) {
   renderCzRule(q);
   $('work').innerHTML = `
-    <p class="prompt"><b>${i + 1}.</b> ${q.p.replace('___', '<span class="gap"></span>')}</p>
+    <p class="prompt"><b>${i + 1}.</b> ${sayBtn('p')} ${q.p.replace('___', '<span class="gap"></span>')}</p>
     <div class="helpers">
       <details class="box"><summary>Hint</summary><div class="in"><div>${q.h}</div></div></details>
       <details class="box"><summary>Answer</summary><div class="in"><div>${q.w}</div></div></details>
@@ -669,7 +722,7 @@ function openMc(i, q, n) {
   renderCzRule(q);
   const cz = state.db.kind === 'cz';
   $('work').innerHTML = `
-    <p class="prompt"><b>${i + 1}.</b> ${q.p}</p>
+    <p class="prompt"><b>${i + 1}.</b> ${sayBtn('p')} ${q.p}</p>
     <div class="mcopts" id="mcopts">${q.a.map((o, k) => `<button class="btn" type="button" data-k="${k}">${esc(o)}</button>`).join('')}</div>
     <div class="results" id="results"></div>
     ${navHtml(i, n)}`;
@@ -689,7 +742,7 @@ function openMc(i, q, n) {
 
 function openTheory(i, q, n, draft) {
   $('work').innerHTML = `
-    <p class="prompt"><b>${i + 1}.</b> ${esc(q.p)}</p>
+    <p class="prompt"><b>${i + 1}.</b> ${sayBtn('p')} ${esc(q.p)}</p>
     <p class="prompt" style="font-size:13.5px;color:var(--muted)">Interview question with no query. Answer in your own words first, then open the model answer.</p>
     <div class="nav">
       <button class="btn" type="button" id="prevBtn" ${i === 0 ? 'disabled' : ''}>← Previous</button>
@@ -699,7 +752,7 @@ function openTheory(i, q, n, draft) {
     <div class="editor"><div class="bar"><span class="lbl">your answer</span>
       <button class="btn primary" type="button" id="doneBtn">Mark as done</button></div>
       <textarea id="ans" class="ans" spellcheck="true" aria-label="Your answer" placeholder="Type your answer…">${esc(draft)}</textarea></div>
-    <details class="box"><summary>Model answer</summary><div class="in"><div class="model">${esc(q.a)}</div></div></details>`;
+    <details class="box"><summary>Model answer</summary><div class="in"><div>${sayBtn('a')}</div><div class="model">${esc(q.a)}</div></div></details>`;
   const ta = $('ans');
   ta.addEventListener('input', () => store.set('draft.' + key(i), ta.value));
   $('doneBtn').onclick = () => { solved.add(key(i)); store.set('solved', [...solved]); renderList(); openQuestion(i); };
@@ -711,6 +764,7 @@ function openTheory(i, q, n, draft) {
 }
 
 function openQuestion(i) {
+  stopSay();
   state.idx = i; store.set('last.' + state.db.id, i);
   const q = state.db.questions[i], n = state.db.questions.length;
   const play = q.k === 'play';
@@ -721,7 +775,7 @@ function openQuestion(i) {
   if (q.k === 'mc') return openMc(i, q, n);
   const czTip = q.cz ? `<span class="czt" tabindex="0" aria-label="Czech translation">CZ<span class="tip">${q.cz}</span></span>` : '';
   $('work').innerHTML = `
-    <p class="prompt">${play ? '' : `<b>${i + 1}.</b>`}${czTip} ${q.p}</p>
+    <p class="prompt">${play ? '' : `<b>${i + 1}.</b> ${sayBtn('p')}`}${czTip}${q.cz ? sayBtn('cz', 'CZ') : ''} ${q.p}</p>
     ${play ? '' : `<div class="helpers">
       <details class="box"><summary>Hint</summary><div class="in"><div>${esc(q.h)}</div></div></details>
       <details class="box" id="solbox"><summary>Solution</summary><div class="in"><pre class="sol">${esc(q.s)}</pre>
@@ -866,6 +920,7 @@ $('fdiff').onclick = (e) => {
   b.setAttribute('aria-pressed', state.diff.has(d)); renderList();
 };
 $('qlist').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b && (state.pg || state.db.kind)) openQuestion(+b.dataset.i); };
+$('work').addEventListener('click', (e) => { const b = e.target.closest('[data-say]'); if (b) sayFor(b); });
 const wide = () => window.matchMedia('(min-width: 1201px)').matches;
 const drawer = (open) => {
   $('drawer').hidden = !open;
