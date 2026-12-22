@@ -719,7 +719,7 @@ function openCz(i, q, n, draft) {
 
 // Scenario exam: pick one option; the answer and its explanation show at once.
 function openMc(i, q, n) {
-  renderCzRule(q);
+  if (state.db.kind) renderCzRule(q);   // SQL databases keep the schema in the right panel
   const cz = state.db.kind === 'cz';
   $('work').innerHTML = `
     <p class="prompt"><b>${i + 1}.</b> ${sayBtn('p')} ${q.p}</p>
